@@ -1,5 +1,0 @@
-#!/bin/bash
-# Regenerate Fish completions and inline autosuggestions for `omarchy` after system/Omarchy updates.
-if command -v fish >/dev/null 2>&1 && [[ -x "$HOME/.config/omarchy/scripts/generate-omarchy-fish-completions.py" ]]; then
-  "$HOME/.config/omarchy/scripts/generate-omarchy-fish-completions.py" --quiet || true
-fi

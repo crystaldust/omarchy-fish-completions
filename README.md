@@ -1,25 +1,24 @@
-# omarchy-fish-completions
+# omarchy-fish-completions (Fisher and omafish edition)
 
-Fast `Tab` completions and **live inline gray command-tree predictions** (`omarchy th[eme]`, `omarchy theme se[t]`, `omarchy theme set Tok[yo\ Night]`) for [Omarchy](https://omarchy.org) in Fish 4.x.
+Fast `Tab` completions and live inline gray command-tree predictions (`omarchy th[eme]`, `omarchy theme se[t]`, `omarchy theme set Tok[yo\ Night]`) for [Omarchy](https://omarchy.org) in Fish 4.x.
 
-> Looking for the pure [Fisher](https://github.com/jorgebucaran/fisher) / [`omafish`](https://github.com/crmne/omafish) plugin edition? Check out the [`omafish` branch](../../tree/omafish).
+> Looking for the standalone generator and Omarchy `post-update` hook installer? Switch to the [`main` branch](../../tree/main).
 
 ## Features
 
-- **Full command-tree coverage:** Compiles `omarchy commands --json` and `/usr/bin/omarchy` group descriptions into a fast single-dispatch Fish completion script covering all visible subcommands (up to 6 levels deep), inline subcommands (`omarchy bar`, `omarchy models`, `omarchy dock`, etc.), and aliases (`omarchy up`, `omarchy screenshot`, etc.) while omitting `# omarchy:hidden=true` internals.
-- **Live inline gray predictions (beyond history):** Fish normally skips conditional (`-n`) and subshell (`(...)`) completion rules in its background autosuggester. `conf.d/omarchy-autosuggest.fish` syncs Fish's static completion table to the active `omarchy` prefix at token boundaries so commands, flags, choices, and live values predict inline in gray even before they exist in your Fish history.
-- **Live dynamic values:** Completes and predicts installed themes (with proper escaping for multi-word names like `Tokyo Night`), fonts, icon sets, bar/shell plugins, Hyprland monitors (`--monitor`), kernels, locales, hook types, `omarchy refresh config` paths, and installed packages (`omarchy pkg drop`). Official 16k-package `pacman` repo lookups (`omarchy pkg add`) stay `Tab`-only so typing never stutters.
-- **Automatic updates:** Installs an Omarchy `post-update` hook (`~/.config/omarchy/hooks/post-update.d/sync-omarchy-fish-completions`) so completions refresh automatically after every `omarchy update`.
+- **Full command-tree coverage:** Compiles `omarchy commands --json` and `/usr/bin/omarchy` group descriptions into a cached single-dispatch Fish completion table under `$XDG_CACHE_HOME/omarchy/`, covering nested subcommands, inline subcommands (`omarchy bar`, `omarchy models`, `omarchy dock`, etc.), and aliases (`omarchy up`, `omarchy screenshot`, etc.) while hiding `# omarchy:hidden=true` internals.
+- **Automatic mtime cache refresh:** Recompiles automatically whenever `/usr/bin/omarchy` or its `bin/` directory timestamp changes, requiring no manual `post-update` hook.
+- **Live inline gray predictions:** Syncs Fish's static completion table to the active `omarchy` command prefix at token boundaries so subcommands, flags, enum choices, and dynamic values predict inline in gray even before they appear in your Fish history.
+- **Live dynamic values:** Completes and predicts installed themes (with proper escaping for multi-word names like `Tokyo Night`), fonts, icon sets, bar and shell plugins, Hyprland monitors (`--monitor`), kernels, locales, hook types, `omarchy refresh config` paths, and installed packages (`omarchy pkg drop`).
+- **Safe across platforms:** Acts as a silent no-op on machines without `omarchy` (such as macOS) and during non-interactive Fisher installs.
 
 ## Installation
 
-```bash
-git clone https://github.com/crystaldust/omarchy-fish-completions.git
-cd omarchy-fish-completions
-./install.sh
-```
+Install with [Fisher](https://github.com/jorgebucaran/fisher):
 
-Open a new Fish terminal (or run `source ~/.config/fish/completions/omarchy.fish; source ~/.config/fish/conf.d/omarchy-autosuggest.fish` in an existing session).
+```fish
+fisher install crystaldust/omarchy-fish-completions@omafish
+```
 
 ## Configuration
 
@@ -27,12 +26,6 @@ To keep `Tab` completions enabled while disabling the interactive `conf.d` keybi
 
 ```fish
 set -g omarchy_fish_autosuggest 0
-```
-
-## Uninstall
-
-```bash
-./uninstall.sh
 ```
 
 ## Testing
