@@ -240,7 +240,7 @@ class UniversalGeneratorTests(unittest.TestCase):
                     "-c",
                     'set -g omarchy_fish_autosuggest 0; fish_default_key_bindings; source "$argv[1]"; '
                     'if functions -q __omarchy_install_autosuggest_bindings; __omarchy_install_autosuggest_bindings; end; '
-                    'bind --user space 2>/dev/null || true',
+                    'bind space 2>/dev/null || true',
                     str(conf_out),
                 ],
                 env=env_with_omarchy,
@@ -262,7 +262,7 @@ class UniversalGeneratorTests(unittest.TestCase):
                     "-c",
                     'fish_default_key_bindings; source "$argv[1]"; '
                     'if functions -q __omarchy_install_autosuggest_bindings; __omarchy_install_autosuggest_bindings; end; '
-                    'bind --user space 2>/dev/null || true',
+                    'bind space 2>/dev/null || true',
                     str(conf_out),
                 ],
                 env={"PATH": str(isolated_bin), "HOME": td},
@@ -309,7 +309,7 @@ class UniversalGeneratorTests(unittest.TestCase):
                     "-c",
                     'fish_default_key_bindings; source "$argv[1]"; '
                     'set -g omarchy_fish_autosuggest 0; emit fish_prompt; '
-                    'bind --user space 2>/dev/null || true',
+                    'bind space 2>/dev/null || true',
                     str(conf_out),
                 ],
                 env=env,
