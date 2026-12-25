@@ -69,6 +69,26 @@ def write_synthetic_omarchy(bin_dir: Path) -> Path:
                 "aliases": [],
                 "hidden": False,
             },
+            {
+                "route": "omarchy reminder",
+                "routes": ["omarchy reminder"],
+                "group": "reminder",
+                "name": "",
+                "summary": "Schedule desktop reminders",
+                "args": "<minutes> [message] | -i|--interactive | show [-j|--json] | clear",
+                "aliases": [],
+                "hidden": False,
+            },
+            {
+                "route": "omarchy audio mv7plus tone",
+                "routes": ["omarchy audio mv7plus tone"],
+                "group": "audio",
+                "name": "mv7plus-tone",
+                "summary": "Set microphone tone preset",
+                "args": "[-100..100|dark|natural|bright]",
+                "aliases": [],
+                "hidden": False,
+            },
         ]
     }
     payload_json = json.dumps(payload)
@@ -251,6 +271,78 @@ class UniversalGeneratorTests(unittest.TestCase):
             )
             self.assertEqual(res_missing.returncode, 0, res_missing.stderr)
             self.assertNotIn("__omarchy_autosuggest_", res_missing.stdout)
+
+
+    def test_wrap_bind_flags_opt_out_order_short_i_and_negative_range_enums(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, comp_out, conf_out = self.generate_pair(tmp)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+
+            # 1. Preserves --silent and -m default on custom bind
+            res_flags = subprocess.run(
+                [
+                    FISH,
+                    "--no-config",
+                    "-i",
+                    "-c",
+                    'fish_vi_key_bindings; '
+                    'bind -M insert --silent -m default ctrl-n accept-autosuggestion; '
+                    'source "$argv[1]"; emit fish_prompt; '
+                    'bind -M insert --user ctrl-n',
+                    str(conf_out),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_flags.returncode, 0, res_flags.stderr)
+            self.assertIn("__omarchy_autosuggest_pre_clear", res_flags.stdout)
+            self.assertTrue("-m default" in res_flags.stdout or "--sets-mode default" in res_flags.stdout, res_flags.stdout)
+
+            # 2. Early conf.d keybindings followed by config.fish opt-out
+            res_order = subprocess.run(
+                [
+                    FISH,
+                    "--no-config",
+                    "-i",
+                    "-c",
+                    'fish_default_key_bindings; source "$argv[1]"; '
+                    'set -g omarchy_fish_autosuggest 0; emit fish_prompt; '
+                    'bind --user space 2>/dev/null || true',
+                    str(conf_out),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_order.returncode, 0, res_order.stderr)
+            self.assertNotIn("__omarchy_autosuggest_", res_order.stdout)
+
+            # 3. `reminder -i ` does not dump local files; `audio mv7plus tone ` completes dark/natural/bright
+            work_dir = tmp / "cwd"
+            work_dir.mkdir()
+            (work_dir / "local_decoy_file.txt").write_text("x", encoding="utf-8")
+            res_comp = subprocess.run(
+                [
+                    FISH,
+                    "--no-config",
+                    "-c",
+                    'source "$argv[1]"; '
+                    'echo "=== REM ==="; complete --do-complete "omarchy reminder -i "; '
+                    'echo "=== TONE ==="; complete --do-complete "omarchy audio mv7plus tone "',
+                    str(comp_out),
+                ],
+                cwd=work_dir,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_comp.returncode, 0, res_comp.stderr)
+            rem_part, tone_part = res_comp.stdout.split("=== TONE ===", 1)
+            self.assertNotIn("local_decoy_file.txt", rem_part)
+            for preset in ("dark", "natural", "bright"):
+                self.assertIn(preset, tone_part)
 
 
 if __name__ == "__main__":
