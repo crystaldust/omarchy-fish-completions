@@ -56,7 +56,7 @@ KNOWN_VALUE_FLAGS = {
     "--theme": "themes",
     "--timeout": "none",
     "-g": "none",
-    "-i": "files",
+    "-i": "none",
     "-n": "none",
     "-r": "none",
     "-t": "none",
@@ -313,11 +313,11 @@ def parse_single_command_tokens(route, tokens, node):
             node.add_positional(pos_idx, [], None, True, True)
             break
         inner = tok[1:-1].strip() if (len(tok) >= 2 and tok[0] in "[<" and tok[-1] in "]>") else tok
-        if inner.startswith("-"):
+        if re.match(r"^(--[a-zA-Z0-9]|-[a-zA-Z])", inner):
             extract_flags_from_text(inner, node)
             i += 1
             continue
-        if tok.startswith("-"):
+        if re.match(r"^(--[a-zA-Z0-9]|-[a-zA-Z])", tok):
             extract_flags_from_text(tok, node)
             flag_name = tok.split("=", 1)[0]
             if flag_name in KNOWN_VALUE_FLAGS and "=" not in tok and i + 1 < len(tokens):
@@ -532,9 +532,13 @@ def build_fish_script(cmds, group_descs, stamp):
         "            set -g __omarchy_allow_files 1",
         "    end",
         "end",
-        "function __omarchy_flag_takes_value -a flag",
+        "function __omarchy_flag_takes_value -a flag first_word",
+        "    if test \"$flag\" = -i",
+        "        test \"$first_word\" = notification -o \"$first_word\" = osd",
+        "        return $status",
+        "    end",
         "    switch \"$flag\"",
-        "        case " + " ".join(fish_sq(k) for k in sorted(KNOWN_VALUE_FLAGS)),
+        "        case " + " ".join(fish_sq(k) for k in sorted(KNOWN_VALUE_FLAGS) if k != "-i"),
         "            return 0",
         f"        case {fish_sq(chr(42))}",
         "            return 1",
@@ -668,7 +672,7 @@ def build_fish_script(cmds, group_descs, stamp):
         f"        if string match -q -- {fish_sq(chr(45) + chr(42))} \"$tok\"",
         f"            if string match -q -- {fish_sq(chr(42) + chr(61) + chr(42))} \"$tok\"",
         f"                set prev_flag {SQ}{SQ}",
-        "            else if __omarchy_flag_takes_value \"$tok\"",
+        "            else if __omarchy_flag_takes_value \"$tok\" \"$words[1]\"",
         "                set skip_next 1",
         "                set prev_flag \"$tok\"",
         "            else",
@@ -879,16 +883,20 @@ function __omarchy_bootstrap_completions
 
     set -l first_line ''
     if test -f "$cache_file"
-        read -l first_line <"$cache_file"
+        read first_line <"$cache_file"
     end
 
     if test "$first_line" != "# omarchy-stamp: $stamp"
         if command -q python3
             __omarchy_compile_cache "$omarchy_path" "$resolved_omarchy" "$cache_file" "$stamp"
         end
+        set first_line ''
+        if test -f "$cache_file"
+            read first_line <"$cache_file"
+        end
     end
 
-    if test -f "$cache_file"
+    if test "$first_line" = "# omarchy-stamp: $stamp"
         source "$cache_file"
     else
         complete -c omarchy -e

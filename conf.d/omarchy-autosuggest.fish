@@ -91,11 +91,19 @@ if status is-interactive
 
         set -l idx 2
         set -l ntoks (count $toks)
+        set -l bind_flags
         while test $idx -le $ntoks
             set -l t "$toks[$idx]"
-            if test "$t" = --preset -o "$t" = --user -o "$t" = -s -o "$t" = --silent
+            if test "$t" = --preset -o "$t" = --user
                 set idx (math $idx + 1)
-            else if test "$t" = -M -o "$t" = --mode -o "$t" = -m -o "$t" = --sets-mode
+            else if test "$t" = -s -o "$t" = --silent
+                set -a bind_flags "$t"
+                set idx (math $idx + 1)
+            else if test "$t" = -M -o "$t" = --mode
+                set idx (math $idx + 2)
+            else if test "$t" = -m -o "$t" = --sets-mode
+                set -l next_idx (math $idx + 1)
+                set -a bind_flags "$t" "$toks[$next_idx]"
                 set idx (math $idx + 2)
             else
                 break
@@ -117,15 +125,15 @@ if status is-interactive
         end
 
         if test "$placement" = pre
-            bind -M "$mode" "$key" "$pre_hook" $actions
+            bind -M "$mode" $bind_flags "$key" "$pre_hook" $actions
         else if test "$placement" = around
-            bind -M "$mode" "$key" "$pre_hook" $actions "$post_hook"
+            bind -M "$mode" $bind_flags "$key" "$pre_hook" $actions "$post_hook"
         else
-            bind -M "$mode" "$key" $actions "$post_hook"
+            bind -M "$mode" $bind_flags "$key" $actions "$post_hook"
         end
     end
 
-    function __omarchy_install_autosuggest_bindings --on-variable fish_key_bindings
+    function __omarchy_install_autosuggest_bindings
         if set -q omarchy_fish_autosuggest; and test "$omarchy_fish_autosuggest" = 0
             return
         end
@@ -144,12 +152,15 @@ if status is-interactive
         end
     end
 
-    function __omarchy_autosuggest_first_prompt --on-event fish_prompt
-        functions -e __omarchy_autosuggest_first_prompt
-        __omarchy_install_autosuggest_bindings
+    function __omarchy_on_key_bindings_change --on-variable fish_key_bindings
+        if set -q __omarchy_autosuggest_ready
+            __omarchy_install_autosuggest_bindings
+        end
     end
 
-    if test -n "$(bind --preset space 2>/dev/null)"; or test -n "$(bind -M insert --preset space 2>/dev/null)"
+    function __omarchy_autosuggest_first_prompt --on-event fish_prompt
+        functions -e __omarchy_autosuggest_first_prompt
+        set -g __omarchy_autosuggest_ready 1
         __omarchy_install_autosuggest_bindings
     end
 end
