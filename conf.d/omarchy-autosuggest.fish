@@ -5,7 +5,7 @@
 
 if status is-interactive
     function __omarchy_ensure_completions_loaded
-        if not functions -q __omarchy_sync_autosuggest
+        if not functions -q __omarchy_sync_autosuggest; and test "$__omarchy_fallback_active" != 1
             for dir in $fish_complete_path
                 if test -f "$dir/omarchy.fish"
                     source "$dir/omarchy.fish"
@@ -67,15 +67,18 @@ if status is-interactive
 
     function __omarchy_wrap_bind -a mode placement pre_hook post_hook key
         set -l lines
+        set -l scope_args
         if test -z "$key"
             set lines (bind -M "$mode" --user '' 2>/dev/null)
             if test (count $lines) -eq 0
                 set lines (bind -M "$mode" --preset '' 2>/dev/null)
+                set scope_args --preset
             end
         else
             set lines (bind -M "$mode" --user "$key" 2>/dev/null)
             if test (count $lines) -eq 0
                 set lines (bind -M "$mode" --preset "$key" 2>/dev/null)
+                set scope_args --preset
             end
         end
         if test (count $lines) -eq 0
@@ -115,8 +118,11 @@ if status is-interactive
         end
 
         set -l actions
+        set -l had_hook 0
         for a in $toks[$idx..$ntoks]
-            if not contains -- "$a" __omarchy_autosuggest_pre_insert __omarchy_autosuggest_pre_clear __omarchy_autosuggest_post_edit
+            if contains -- "$a" __omarchy_autosuggest_pre_insert __omarchy_autosuggest_pre_clear __omarchy_autosuggest_post_edit
+                set had_hook 1
+            else
                 set -a actions "$a"
             end
         end
@@ -124,12 +130,33 @@ if status is-interactive
             return
         end
 
+        if test "$placement" = unwrap
+            if test $had_hook -eq 1
+                bind $scope_args -M "$mode" $bind_flags "$key" $actions
+            end
+            return
+        end
+
         if test "$placement" = pre
-            bind -M "$mode" $bind_flags "$key" "$pre_hook" $actions
+            bind $scope_args -M "$mode" $bind_flags "$key" "$pre_hook" $actions
         else if test "$placement" = around
-            bind -M "$mode" $bind_flags "$key" "$pre_hook" $actions "$post_hook"
+            bind $scope_args -M "$mode" $bind_flags "$key" "$pre_hook" $actions "$post_hook"
         else
-            bind -M "$mode" $bind_flags "$key" $actions "$post_hook"
+            bind $scope_args -M "$mode" $bind_flags "$key" $actions "$post_hook"
+        end
+    end
+
+    function __omarchy_uninstall_autosuggest_bindings
+        for mode in default insert
+            __omarchy_wrap_bind "$mode" unwrap '' '' ''
+            for k in space backspace shift-backspace ctrl-h delete \
+                right ctrl-f end ctrl-e alt-right alt-f ctrl-right shift-right \
+                ctrl-n ctrl-w alt-backspace ctrl-backspace ctrl-u ctrl-k ctrl-c enter
+                __omarchy_wrap_bind "$mode" unwrap '' '' "$k"
+            end
+        end
+        if test "$__omarchy_static_active" = 1; and functions -q __omarchy_clear_static
+            __omarchy_clear_static
         end
     end
 
@@ -144,6 +171,7 @@ if status is-interactive
         if string match -q '*vi*' -- "$fish_key_bindings"
             set mode insert
         end
+        set -g __omarchy_needs_rebind 0
         __omarchy_wrap_bind "$mode" pre __omarchy_autosuggest_pre_insert '' ''
         for k in space backspace shift-backspace ctrl-h delete \
             right ctrl-f end ctrl-e alt-right alt-f ctrl-right shift-right \
@@ -152,15 +180,32 @@ if status is-interactive
         end
     end
 
-    function __omarchy_on_key_bindings_change --on-variable fish_key_bindings
-        if set -q __omarchy_autosuggest_ready
+    function __omarchy_on_autosuggest_toggle --on-variable omarchy_fish_autosuggest
+        if not set -q __omarchy_autosuggest_ready
+            return
+        end
+        if set -q omarchy_fish_autosuggest; and test "$omarchy_fish_autosuggest" = 0
+            set -g __omarchy_needs_rebind 0
+            __omarchy_uninstall_autosuggest_bindings
+        else
+            set -g __omarchy_needs_rebind 1
             __omarchy_install_autosuggest_bindings
         end
     end
 
-    function __omarchy_autosuggest_first_prompt --on-event fish_prompt
-        functions -e __omarchy_autosuggest_first_prompt
-        set -g __omarchy_autosuggest_ready 1
-        __omarchy_install_autosuggest_bindings
+    function __omarchy_on_key_bindings_change --on-variable fish_key_bindings --on-variable __fish_active_key_bindings
+        if set -q __omarchy_autosuggest_ready
+            set -g __omarchy_needs_rebind 1
+        end
+    end
+
+    function __omarchy_autosuggest_on_prompt --on-event fish_prompt
+        if not set -q __omarchy_autosuggest_ready
+            set -g __omarchy_autosuggest_ready 1
+            set -g __omarchy_needs_rebind 1
+        end
+        if test "$__omarchy_needs_rebind" = 1
+            __omarchy_install_autosuggest_bindings
+        end
     end
 end

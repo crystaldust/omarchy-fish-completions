@@ -85,7 +85,7 @@ def load_group_descriptions(router_path):
 
 
 def load_omarchy_commands(omarchy_bin):
-    out = subprocess.check_output([omarchy_bin, "commands", "--json"], text=True)
+    out = subprocess.check_output([omarchy_bin, "commands", "--json"], text=True, timeout=3)
     data = json.loads(out)
     cmds = list(data.get("commands", []))
     cmds.append({
@@ -312,8 +312,9 @@ def parse_single_command_tokens(route, tokens, node):
         if tok == "--":
             node.add_positional(pos_idx, [], None, True, True)
             break
-        inner = tok[1:-1].strip() if (len(tok) >= 2 and tok[0] in "[<" and tok[-1] in "]>") else tok
-        if re.match(r"^(--[a-zA-Z0-9]|-[a-zA-Z])", inner):
+        is_bracketed = len(tok) >= 2 and tok[0] in "[<" and tok[-1] in "]>"
+        inner = tok[1:-1].strip() if is_bracketed else tok
+        if is_bracketed and re.match(r"^(--[a-zA-Z0-9]|-[a-zA-Z])", inner):
             extract_flags_from_text(inner, node)
             i += 1
             continue
@@ -637,6 +638,7 @@ def build_fish_script(cmds, group_descs, stamp):
     eq_rep_re = "^(--[a-zA-Z0-9_-]+=).*$"
     prep_fn_sq = fish_sq("__omarchy_prepare_completions")
     comp_var_sq = fish_sq("$__omarchy_comp_results")
+    allow_files_cond_sq = fish_sq("test \"$__omarchy_allow_files\" = 1")
     short_flag_re_sq = fish_sq("^-[a-zA-Z0-9]$")
 
     lines += [
@@ -727,6 +729,7 @@ def build_fish_script(cmds, group_descs, stamp):
         "    set -g __omarchy_static_active 0",
         f"    set -g __omarchy_static_ctx {SQ}{SQ}",
         "    complete -c omarchy -e",
+        f"    complete -c omarchy -n {allow_files_cond_sq} -F",
         f"    complete -c omarchy -n {prep_fn_sq} -f -a {comp_var_sq}",
         "end",
         "function __omarchy_prepare_completions",
@@ -831,9 +834,24 @@ def main():
     script = build_fish_script(cmds, group_descs, stamp)
 
     cache_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(cache_path.parent, 0o700)
+    except OSError:
+        pass
     tmp = cache_path.with_suffix(f".tmp.{os.getpid()}")
-    tmp.write_text(script, encoding="utf-8")
-    os.replace(tmp, cache_path)
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, script.encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.replace(tmp, cache_path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 if __name__ == "__main__":
@@ -845,14 +863,14 @@ end
 function __omarchy_fallback_complete
     set -l omarchy_path (command -s omarchy 2>/dev/null); or return
     set -l bin_dir (path dirname (path resolve "$omarchy_path"))
-    set -l words (commandline -opc)[2..-1]
-    set words (string match -v -- '-*' $words)
+    set -l all_words (commandline -opc)[2..-1]
+    set -l words (string match -v -- '-*' $all_words)
 
     set -l prefix (string join - omarchy $words)
     set -l candidates
     for file in $bin_dir/$prefix-*
         test -f "$file" -a -x "$file"; or continue
-        if string match -q '# omarchy:hidden=true' <"$file"
+        if head -n 80 "$file" 2>/dev/null | string match -q '# omarchy:hidden=true'
             continue
         end
         set -l next (path basename "$file" | string replace -- "$prefix-" '' | string replace -r -- '-.*' '')
@@ -866,7 +884,70 @@ function __omarchy_fallback_complete
     end
     if test (count $candidates) -gt 0
         printf '%s\n' $candidates
+        return
     end
+
+    for n in (seq (count $words) -1 0)
+        set -l command_path "$bin_dir/"(string join - omarchy $words[1..$n])
+        test $n -eq 0; and set command_path "$bin_dir/omarchy"
+        test -f "$command_path" -a -x "$command_path"; or continue
+
+        set -l header (head -n 80 "$command_path" 2>/dev/null)
+        set -l spec (printf '%s\n' $header | string match -rg '^# omarchy:args=(.*)' | head -n 1)
+        if test -z "$spec"
+            set -l subs (printf '%s\n' $header | string match -rg '^# omarchy:subcommand=([^ ]+)')
+            if test (count $subs) -gt 0
+                set spec (string join ' | ' -- $subs)
+            end
+        end
+        test -n "$spec"; or return
+        set -l given (math (count $words) - $n)
+
+        for alt in (string split ' | ' -- "$spec")
+            set -l tokens (string split -n ' ' -- "$alt")
+            set -l idx 1
+            set -l pos_seen 0
+            set -l matched 1
+            while test $idx -le (count $tokens)
+                set -l tok "$tokens[$idx]"
+                if test $pos_seen -lt $given
+                    set -l given_word "$words[(math $n + $pos_seen + 1)]"
+                    set -l trimmed (string trim -c '<>[]' -- "$tok")
+                    if string match -q '*|*' -- "$trimmed"
+                        set -l opts (string split '|' -- "$trimmed")
+                        if not contains -- "$given_word" $opts
+                            set matched 0
+                            break
+                        end
+                    else if not string match -qr '^[<\[]' -- "$tok"
+                        if test "$tok" != "$given_word"
+                            set matched 0
+                            break
+                        end
+                    end
+                    set pos_seen (math $pos_seen + 1)
+                    set idx (math $idx + 1)
+                else
+                    if test $matched -eq 1
+                        set -l value (string trim -c '<>[]' -- "$tok")
+                        if string match -q '*|*' -- "$value"
+                            string split '|' -- "$value"
+                        else if not string match -qr '^[<\[]' -- "$tok"
+                            echo "$tok"
+                        end
+                    end
+                    break
+                end
+            end
+        end
+        return
+    end
+end
+
+function __omarchy_is_trusted_cache -a cache_dir cache_file
+    test -d "$cache_dir" -a ! -L "$cache_dir" -a -O "$cache_dir"; or return 1
+    test -f "$cache_file" -a ! -L "$cache_file" -a -O "$cache_file"; or return 1
+    return 0
 end
 
 function __omarchy_bootstrap_completions
@@ -879,28 +960,35 @@ function __omarchy_bootstrap_completions
     if test -z "$cache_base"
         set cache_base "$HOME/.cache"
     end
-    set -l cache_file "$cache_base/omarchy/fish-completions-v1.fish"
+    set -l cache_dir "$cache_base/omarchy"
+    set -l cache_file "$cache_dir/fish-completions-v1.fish"
 
     set -l first_line ''
-    if test -f "$cache_file"
+    if __omarchy_is_trusted_cache "$cache_dir" "$cache_file"
         read first_line <"$cache_file"
     end
 
     if test "$first_line" != "# omarchy-stamp: $stamp"
-        if command -q python3
+        if command -q python3; and test ! -L "$cache_dir" -a ! -L "$cache_file"
             __omarchy_compile_cache "$omarchy_path" "$resolved_omarchy" "$cache_file" "$stamp"
         end
         set first_line ''
-        if test -f "$cache_file"
+        if __omarchy_is_trusted_cache "$cache_dir" "$cache_file"
             read first_line <"$cache_file"
         end
     end
 
     if test "$first_line" = "# omarchy-stamp: $stamp"
+        set -g __omarchy_fallback_active 0
         source "$cache_file"
     else
+        set -g __omarchy_fallback_active 1
+        set -g __omarchy_static_active 0
+        set -g __omarchy_static_ctx ''
+        functions -e __omarchy_sync_autosuggest __omarchy_clear_static __omarchy_prepare_completions
         complete -c omarchy -e
         complete -c omarchy -f -a '(__omarchy_fallback_complete)'
+        complete -c omarchy -n 'test -z "$(__omarchy_fallback_complete)"' -F
     end
 end
 
