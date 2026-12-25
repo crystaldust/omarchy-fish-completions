@@ -332,12 +332,13 @@ class OmarchyCompletionsTests(unittest.TestCase):
     def test_interactive_inline_gray_predictions_in_tmux(self) -> None:
         self.assertTrue(COMPLETION_FILE.is_file())
         self.assertTrue(CONF_FILE.is_file())
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             tmp = Path(td)
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
             write_omarchy_fixture(bin_dir)
 
+            (tmp / "cache/fish/generated_completions").mkdir(parents=True)
             xdg_cfg = tmp / "config"
             (xdg_cfg / "fish/completions").mkdir(parents=True)
             (xdg_cfg / "fish/conf.d").mkdir(parents=True)
